@@ -89,6 +89,9 @@ method =  "dSPM"
 trial_count_eq = True
 plot_tasks = "combined"
 # plot_tasks = "separate"
+stats_window = "350-500ms"  # reproduces the marginal means in the manuscript
+stats_tlim = [float(t) / 1e3 for t in stats_window[:-2].split("-")]
+stats_mask = (times >= stats_tlim[0]) & (times <= stats_tlim[1])
 del config
 
 # Paths
@@ -99,6 +102,65 @@ subjects_dir = deriv_path / "freesurfer" / "subjects"
 data_path = deriv_path / "mne-bids-pipeline"
 label_dir = this_dir / "label_data"
 label_dir.mkdir(exist_ok=True)
+
+
+def _save(fig, path):
+    for ext in (".png", ".pdf"):
+        fig.savefig(path.with_suffix(ext), dpi=300)
+
+
+def _aves(subject, session):
+    deriv_root = data_path / subject / session / "meg"
+    subj_sess = f"{subject}_{session}"
+    # Though maybe we want concat epochs baseline cov?
+    all_epochs = list()
+    for task in tasks:
+        epochs_path = deriv_root / f"{subj_sess}_task-{task}_proc-clean_epo.fif"
+        these_epochs = mne.read_epochs(epochs_path, preload=True)
+        these_epochs.crop(tmin=None, tmax=tmax)
+        assert "amtone" == tasks[0].lower()
+        if task == tasks[0]:
+            # Need to re-number it so there are not colissions
+            assert np.allclose(these_epochs.events[:, 2], 1)
+            key = list(these_epochs.event_id)[0]
+            assert len(these_epochs.event_id) == 1, these_epochs.event_id
+            these_epochs.events[:, 2] = 1001
+            these_epochs.event_id[key] = 1001
+        all_epochs.append(these_epochs)
+    epochs = mne.concatenate_epochs(  # ignore dropped annots
+        all_epochs, verbose="error",
+    )
+    if trial_count_eq:
+        if trial_count_eq is True:
+            eq_conditions = [cond for cond in all_conditions if cond != "deviant"]
+        else:
+            assert trial_count_eq == "eq-std-am-only"
+            eq_conditions = ["standard", "amtone"]
+        epochs.equalize_event_counts(eq_conditions)
+    assert np.allclose(times, epochs.times)
+    aves = dict()
+    for condition in all_conditions:
+        if condition == "deviant" and trial_count_eq is True:
+            # Need to create it differently
+            these_epochs = epochs[["deviant", "standard"]]
+            want_num = len(these_epochs["standard"])
+            to_drop = np.where(these_epochs.events[:, 2] == these_epochs.event_id["standard"])[0][::2]
+            these_epochs.drop(to_drop)
+            these_epochs.equalize_event_counts(["deviant/wa", "deviant/ba", "standard"])
+            these_epochs = these_epochs["deviant"]
+            # TODO: Should fix this -1 probably!
+            assert len(these_epochs) in (want_num, want_num - 1), len(these_epochs)
+        else:
+            these_epochs = epochs[condition]
+        assert len(these_epochs) > 10, len(these_epochs)
+        aves[condition] = ave = these_epochs.average()
+        if condition == "deviant" and trial_count_eq is True:
+            pass
+        else:
+            assert ave.comment == condition, ave.comment
+    return epochs, aves
+
+
 mne.datasets.fetch_fsaverage(subjects_dir=subjects_dir)
 mne.datasets.fetch_aparc_sub_parcellation(subjects_dir=subjects_dir)
 
@@ -156,10 +218,12 @@ for ssi, (subject, session) in enumerate(tqdm(
     subj_sess = f"{subject}_{session}"
     label_path = label_dir / f"{subj_sess}_label_data_{extra}.h5"
     if label_path.is_file():
-        if h5io.read_hdf5(label_path)["label_names"] == label_names:
+        cached = h5io.read_hdf5(label_path)
+        if cached["label_names"] == label_names and "brain_data" in cached:
             continue
-        tqdm.write(f"Regenerating {label_path.name} (ROIs changed)")
+        tqdm.write(f"Regenerating {label_path.name} (ROIs or brain data changed)")
     deriv_root = data_path / f"{subject}" / f"{session}" / "meg"
+    epochs, aves = _aves(subject, session)
     del subject, session
     cov_path = deriv_root / f"{subj_sess}_task-noise_proc-clean_cov.fif"
     cov = mne.read_cov(cov_path)
@@ -167,33 +231,6 @@ for ssi, (subject, session) in enumerate(tqdm(
     fwd = mne.read_forward_solution(fwd_path)
     rank_path = deriv_root / f"{subj_sess}_task-noise_proc-clean_rank.json"
     rank = json.loads(rank_path.read_text("utf-8"))
-    # Though maybe we want concat epochs baseline cov?
-    all_epochs = list()
-    for task in tasks:
-        epochs_path = deriv_root / f"{subj_sess}_task-{task}_proc-clean_epo.fif"
-        these_epochs = mne.read_epochs(epochs_path, preload=True)
-        these_epochs.crop(tmin=None, tmax=tmax)
-        assert "amtone" == tasks[0].lower()
-        if task == tasks[0]:
-            # Need to re-number it so there are not colissions
-            assert np.allclose(these_epochs.events[:, 2], 1)
-            key = list(these_epochs.event_id)[0]
-            assert len(these_epochs.event_id) == 1, these_epochs.event_id
-            these_epochs.events[:, 2] = 1001
-            these_epochs.event_id[key] = 1001
-        all_epochs.append(these_epochs)
-    epochs = mne.concatenate_epochs(  # ignore dropped annots
-        all_epochs, verbose="error",
-    )
-    if trial_count_eq:
-        if trial_count_eq is True:
-            eq_conditions = [cond for cond in all_conditions if cond != "deviant"]
-        else:
-            assert trial_count_eq == "eq-std-am-only"
-            eq_conditions = ["standard", "amtone"]
-        epochs.equalize_event_counts(eq_conditions)
-    assert np.allclose(times, epochs.times)
-    del all_epochs
     inv = mne.minimum_norm.make_inverse_operator(
         epochs.info, fwd, cov, rank=rank, loose=0.2,
     )
@@ -220,28 +257,13 @@ for ssi, (subject, session) in enumerate(tqdm(
         sfreq=epochs.info["sfreq"],
         nave=np.zeros(len(all_conditions), dtype=int),
         data=np.zeros((len(all_conditions), len(label_names), 3, len(times))),
+        brain_data=np.zeros((len(all_conditions), len(stc_fsaverage.data)), np.float32),
     )
-    for ci, condition in enumerate(all_conditions):
-        if condition == "deviant" and trial_count_eq is True:
-            # Need to create it differently
-            these_epochs = epochs[["deviant", "standard"]]
-            want_num = len(these_epochs["standard"])
-            to_drop = np.where(these_epochs.events[:, 2] == these_epochs.event_id["standard"])[0][::2]
-            these_epochs.drop(to_drop)
-            these_epochs.equalize_event_counts(["deviant/wa", "deviant/ba", "standard"])
-            these_epochs = these_epochs["deviant"]
-            # TODO: Should fix this -1 probably!
-            assert len(these_epochs) in (want_num, want_num - 1), len(these_epochs)
-        else:
-            these_epochs = epochs[condition]
-        assert len(these_epochs) > 10, len(these_epochs)
-        ave = these_epochs.average()
-        if condition == "deviant" and trial_count_eq is True:
-            pass
-        else:
-            assert ave.comment == condition, ave.comment
+    for ci, ave in enumerate(aves.values()):
         label_data_out["nave"][ci] = ave.nave
         label_data_out["data"][ci] = label_op @ ave.data
+        brain = np.linalg.norm(stc_fsaverage.data @ ave.data[:, stats_mask], axis=1)
+        label_data_out["brain_data"][ci] = brain.mean(-1)
     h5io.write_hdf5(label_path, label_data_out, overwrite=True)
 
 # Load all data
@@ -249,6 +271,7 @@ all_data = np.zeros(
     (len(subjects), len(sessions), len(all_conditions), len(labels), 3, len(times))
 )
 all_nave = np.zeros((len(subjects), len(sessions), len(all_conditions)), dtype=int)
+all_brain = np.zeros(all_nave.shape + (sum(s["nuse"] for s in fsaverage_src),))
 for ssi, (subject, session) in enumerate(subjects_sessions):
     label_path = label_dir / f"{subject}_{session}_label_data_{extra}.h5"
     this_label_data = h5io.read_hdf5(label_path)
@@ -260,6 +283,7 @@ for ssi, (subject, session) in enumerate(subjects_sessions):
     ri, ci = divmod(ssi, len(sessions))
     all_data[ri, ci] = data
     all_nave[ri, ci] = this_label_data["nave"]
+    all_brain[ri, ci] = this_label_data["brain_data"]
 if trial_count_eq is True:
     assert np.isclose(all_nave[:, :, :1], all_nave, atol=1).all()
 elif trial_count_eq == "eq-std-am-only":
@@ -370,7 +394,7 @@ else:
     assert trial_count_eq is False, trial_count_eq
     title += "\nAll good trials"
 fig.suptitle(title)
-fig.savefig(this_dir / f"source_space_{plot_extra}.png", dpi=300)
+_save(fig, this_dir / f"source_space_{plot_extra}.png")
 
 # aggregate windowed means
 # "early" is the session-dependent window shaded in the figure, the rest are
@@ -443,14 +467,14 @@ for hi, hemi in enumerate(hemis):
             meas = (b - a)/np.sqrt(a * b)
             ax.bar(x, meas.mean(axis=1), yerr=meas.std(axis=1) / np.sqrt(meas.shape[1]), color=task_colors[condition], alpha=0.75, label=condition, zorder=4)
             ax.plot(x, meas, marker="o", label=condition, color=task_colors[condition], linewidth=1, zorder=3, alpha=0.5)
-fig_scatter.savefig(this_dir / f"scatter_{plot_extra}.png", dpi=300)
+_save(fig_scatter, this_dir / f"scatter_{plot_extra}.png")
 
 # %%
 # Statistics: replicate the manuscript models from the CSV written above.
 # Model 1: value ~ age * cond * hemi * roi + (1 | subject), Type III F tests.
 # The design is balanced, so OLS with subject as a fixed factor gives the same F
 # tests and variance components as the mixed model with Satterthwaite df.
-# Model 2 (shift vs. CDI words produced) needs analysis/cdi.csv (subject,age,words).
+# Model 2 (shift vs. CDI words produced) needs the CDI scores in metadata/ (not in git).
 import itertools  # noqa: E402
 
 import pandas as pd  # noqa: E402
@@ -459,7 +483,6 @@ from scipy import stats  # noqa: E402
 from statsmodels.stats.anova import anova_lm  # noqa: E402
 from statsmodels.stats.multitest import multipletests  # noqa: E402
 
-stats_window = "350-500ms"  # reproduces the marginal means in the manuscript
 stats_exclude = ("sub-131",)  # CDI below 10th percentile
 stats_rois = {"STG": "AAC", "IFG": "IFC", "PMC": "PMC"}  # manuscript names
 df = pd.read_csv(csv_path)
@@ -568,10 +591,154 @@ for ax, (roi, hemi) in zip(axes.flat, itertools.product(stats_rois.values(), hem
     ax.set_title(f"{roi}: {dict(lh='Left', rh='Right')[hemi]} hemisphere")
 fig.supxlabel("Endpoint - midpoint estimated response difference (95% Wald CI)")
 fig.suptitle("Neural differentiation by age, hemisphere, and region")
-fig.savefig(this_dir / f"fig_model1_{plot_extra}_{stats_window}.png", dpi=300)
-cdi_path = this_dir / "cdi.csv"
+_save(fig, this_dir / f"fig_model1_{plot_extra}_{stats_window}.png")
+# ROI time courses (mean ± SEM) and per-infant window means, same values as Model 1
+keep, conds = ~np.isin(subjects, stats_exclude), dict(endpoint="deviant", midpoint="standard")
+fig, axes = plt.subplots(3, 6, figsize=(14, 7), layout="constrained", width_ratios=[1] * 4 + [0.8] * 2)
+for (ri, (short, roi)), (hi, hemi) in itertools.product(enumerate(stats_rois.items()), enumerate(hemis)):
+    li = label_names.index(f"{label_short_names[short]}-{hemi}")
+    for si, session in enumerate(sessions):
+        ax = axes[ri, 2 * hi + si]
+        ax.sharey(axes[ri, 0]), ax.axvspan(*stats_tlim, color="0.9", lw=0)
+        for name, cond in conds.items():
+            y = np.linalg.norm(all_data[keep, si, all_conditions.index(cond), li], axis=-2)
+            m, s = y.mean(0), stats.sem(y)
+            ax.fill_between(times, m - s, m + s, color=task_colors[cond], alpha=0.3, lw=0)
+            ax.plot(times, m, color=task_colors[cond], lw=1, label=name)
+        ax.set(title=f"{roi}-{hemi}, {session_titles[session]}", xlim=times[[0, -1]])
+    ax = axes[ri, 4 + hi]
+    ax.sharey(axes[ri, 4])
+    w = df.query("roi == @roi and hemi == @hemi").pivot_table("value", "subject", ["age", "cond"])
+    x = np.array([0, 1, 2.5, 3.5])
+    for a in (0, 2):
+        ax.plot(x[a:a + 2], w.iloc[:, a:a + 2].T, color="0.7", lw=0.5)
+    for xi, ((_, name), v) in zip(x, w.items()):
+        ax.errorbar(xi, v.mean(), stats.sem(v), fmt="o", color=task_colors[conds[name]], capsize=3, lw=2, zorder=3)
+    ax.set(title=f"{roi}-{hemi}, window", xticks=[0.5, 3], xticklabels=list(session_titles.values()))
+for ax in axes.flat:
+    ax.spines[["top", "right"]].set_visible(False)
+axes[0, 0].legend(frameon=False, fontsize="small")
+for ax, roi in zip(axes[:, 0], stats_rois.values()):
+    ax.set_ylabel(f"{roi}\ndSPM")
+for ax in axes[-1, :4]:
+    ax.set_xlabel("Time (s)")
+fig.suptitle(f"Endpoint vs. midpoint (N={n_subj}, mean ± SEM; grey: {stats_window} window, lines: infants)")
+_save(fig, this_dir / f"fig_timecourses_{plot_extra}_{stats_window}.png")
+# Sensor space: grand averages (delete the files to recompute), magnetometer topography and
+# the left/right magnetometer with the largest RMS (0 to 0.5 s) of the condition mean, both ages
+gaves = dict()
+for session in sessions:
+    gave_path = this_dir / f"gave_{session}_{extra}-ave.fif"
+    if not gave_path.is_file():
+        aves = [_aves(s, session)[1] for s in tqdm(np.array(subjects)[keep], desc=f"Grand average {session}")]
+        evs = [mne.grand_average([a[c] for a in aves]) for c in conds.values()]
+        for ev, name in zip(evs, conds):
+            ev.comment = name
+        mne.write_evokeds(gave_path, evs)
+    gaves[session] = [mne.read_evokeds(gave_path, name).pick("mag") for name in conds]
+mag = np.array([[ev.data * 1e15 for ev in g] for g in gaves.values()])  # fT
+info = gaves[sessions[0]][0].info
+lay = mne.channels.find_layout(info)
+pos, lay_idx = lay.pos.copy(), [info.ch_names.index(n) for n in lay.names]
+pos[:, :2] -= pos[:, :2].min(0)
+pos /= np.tile((pos[:, :2] + pos[:, 2:]).max(0), 2)
+rms = np.sqrt((mag.mean(1)[..., (times >= 0) & (times <= 0.5)] ** 2).mean((0, 2)))[lay_idx]
+left = pos[:, 0] + pos[:, 2] / 2 < 0.5
+picks = [lay.names[np.flatnonzero(s)[rms[s].argmax()]] for s in (left, ~left)]
+print(f"Sensor figure: enlarged {picks}")
+ylim = np.abs(mag).max() * 1.05
+fig = plt.figure(figsize=(8, 10), layout="constrained")
+gs, ax0 = fig.add_gridspec(4, 2, width_ratios=[2, 1]), None
+for si, session in enumerate(sessions):
+    ax_topo = fig.add_subplot(gs[2 * si:2 * si + 2, 0])
+    ax_topo.set_axis_off(), ax_topo.set_title(session_titles[session], loc="left", fontweight="bold")
+    for ch, p in zip(lay.names, pos):
+        iax = ax_topo.inset_axes(p)
+        iax.axvspan(*stats_tlim, color="0.88", lw=0), iax.axhline(0, color="0.6", lw=0.3), iax.axvline(0, color="0.6", lw=0.3)
+        for k, cond in enumerate(conds.values()):
+            iax.plot(times, mag[si, k, info.ch_names.index(ch)], color=task_colors[cond], lw=0.4)
+        iax.set(xlim=times[[0, -1]], ylim=(-ylim, ylim)), iax.set_axis_off()
+        if ch in picks:
+            iax.add_patch(plt.Rectangle((0, 0), 1, 1, transform=iax.transAxes, fill=False, ec="k", clip_on=False))
+    sax = ax_topo.inset_axes([0.86, 0, *pos[0, 2:]])
+    sax.set(xlim=times[[0, -1]], ylim=(-ylim, ylim), yticks=[-round(ylim), 0, round(ylim)], xticks=[0, 0.5])
+    sax.set_xlabel("Time (s)", fontsize=5, labelpad=1), sax.set_ylabel("fT", fontsize=5, labelpad=1)
+    sax.spines[["top", "right"]].set_visible(False), sax.tick_params(labelsize=5, length=2)
+    for pi, ch in enumerate(picks):
+        ax = fig.add_subplot(gs[2 * si + pi, 1], sharey=ax0)
+        ax0 = ax0 or ax
+        ax.axvspan(*stats_tlim, color="0.88", lw=0), ax.axhline(0, color="0.6", lw=0.5), ax.axvline(0, color="0.6", lw=0.5)
+        y = mag[si, :, info.ch_names.index(ch)]
+        for k, (name, cond) in enumerate(conds.items()):
+            ax.plot(times, y[k], color=task_colors[cond], lw=1, label=name)
+        ax.plot(times, y[0] - y[1], "k:", lw=0.8, label="endpoint - midpoint")
+        ax.set(xlim=times[[0, -1]], ylabel="fT", title=f"{ch} ({('left', 'right')[pi]})")
+        ax.spines[["top", "right"]].set_visible(False)
+ax0.legend(frameon=False, fontsize="x-small"), ax.set_xlabel("Time (s)")
+fig.suptitle(f"Magnetometer grand averages (N={n_subj}; grey: {stats_window} window)")
+_save(fig, this_dir / f"fig_sensors_{plot_extra}_{stats_window}.png")
+# ROIs and whole-brain endpoint - midpoint maps (descriptive) on fsaverage
+import pyvista  # noqa: E402
+
+pyvista.OFF_SCREEN = True
+roi_colors = dict(AAC="#0072b2", IFC="#e69f00", PMC="#009e73")
+
+
+def _shoot(ax, hemi, borders=False, data=None, colors=roi_colors, **kwargs):
+    brain = mne.viz.Brain(
+        "fsaverage", hemi, "inflated", subjects_dir=subjects_dir, cortex="low_contrast",
+        background="white", size=(1600, 1200),
+    )
+    if data is not None:
+        vertices = fsaverage_src[hemis.index(hemi)]["vertno"]
+        brain.add_data(data, hemi=hemi, vertices=vertices, colorbar=False, **kwargs)
+    for short, roi in stats_rois.items():
+        label = labels[label_names.index(f"{label_short_names[short]}-{hemi}")]
+        brain.add_label(label, color=colors[roi], borders=borders)
+    img = brain.screenshot()
+    brain.close()
+    r, c = np.where((img != 255).any(-1))
+    ax.imshow(img[r.min():r.max() + 1, c.min():c.max() + 1])
+    ax.set_axis_off()
+
+
+fig, axes = plt.subplots(1, 2, figsize=(7, 2.8), layout="constrained")
+for ax, hemi in zip(axes, hemis):
+    _shoot(ax, hemi)
+    ax.set_title(f"{hemi.upper()} lateral")
+handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in roi_colors.values()]
+fig.legend(handles, roi_colors, loc="outside lower center", ncols=3, frameon=False)
+_save(fig, this_dir / "fig_rois.png")
+e, m = (all_brain[keep][:, :, all_conditions.index(c)].mean(0) for c in conds.values())
+diff = np.split(e - m, [fsaverage_src[0]["nuse"]], axis=-1)  # hemi, (session, vertex)
+vmax = max(np.abs(d).max() for d in diff)
+fig, axes = plt.subplots(2, 2, figsize=(7, 4.5), layout="constrained")
+for (si, session), (hi, hemi) in itertools.product(enumerate(sessions), enumerate(hemis)):
+    _shoot(
+        axes[si, hi], hemi, 2, diff[hi][si], fmin=0, fmid=vmax / 2, fmax=vmax, center=0,
+        colormap="RdBu_r", smoothing_steps=10,
+    )
+    axes[si, hi].set_title(f"{session_titles[session]}, {hemi.upper()}")
+sm = plt.cm.ScalarMappable(plt.Normalize(-vmax, vmax), "RdBu_r")
+fig.colorbar(sm, ax=axes, shrink=0.6, label=f"Endpoint - midpoint\n{stats_window} dSPM")
+fig.suptitle(f"Whole-brain endpoint - midpoint, group mean (N={n_subj}, descriptive)")
+_save(fig, this_dir / f"fig_brain_diff_{plot_extra}_{stats_window}.png")
+# Same, labelized: ROIs filled with their endpoint - midpoint means (as in Model 1)
+lab = df.pivot_table("value", ["age", "hemi", "roi"], "cond")
+lab = lab["endpoint"] - lab["midpoint"]
+sm = plt.cm.ScalarMappable(plt.Normalize(-lab.abs().max(), lab.abs().max()), "RdBu_r")
+fig, axes = plt.subplots(2, 2, figsize=(7, 4.5), layout="constrained")
+for (age, title), hemi in itertools.product(zip(("2mo", "6mo"), session_titles.values()), hemis):
+    ax = axes[int(age == "6mo"), hemis.index(hemi)]
+    _shoot(ax, hemi, colors={roi: sm.to_rgba(lab[age, hemi, roi]) for roi in roi_colors})
+    ax.set_title(f"{title}, {hemi.upper()}")
+fig.colorbar(sm, ax=axes, shrink=0.6, label=f"Endpoint - midpoint\n{stats_window} dSPM")
+fig.suptitle(f"ROI endpoint - midpoint, group mean (N={n_subj}, descriptive)")
+_save(fig, this_dir / f"fig_brain_rois_{plot_extra}_{stats_window}.png")
+cdi_path = root_dir / "metadata" / "BAD_10.27.26_shift_endvsmid.csv"
 if cdi_path.is_file():
-    cdi = pd.read_csv(cdi_path).dropna(subset=["words"])
+    cdi = pd.read_csv(cdi_path).rename(columns={"words produced age": "age", "Unnamed: 3": "words"})
+    cdi = cdi[["subject", "age", "words"]].dropna()
     cdi["age_c"] = (cdi["age"] - 24) / 3.0  # 3-month units, centered at 24 mo
 
     def _cdi_model(roi, predictors):
@@ -608,20 +775,40 @@ if cdi_path.is_file():
     x = shift.query("roi == 'r-AAC' and subject in @cdi.subject")["shift"]
     X = np.c_[np.ones(100), np.linspace(x.min(), x.max(), 100) - centered]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+
+    def _band(ax, names):
+        y = X @ fits["r-AAC"][2].params[names]
+        ci = z975 * np.sqrt(np.einsum("ij,jk,ik->i", X, fits["r-AAC"][2].cov_params().loc[names, names], X))
+        ax.fill_between(X[:, 1] + centered, y - ci, y + ci, color="C0", alpha=0.2, ec="none")
+        ax.plot(X[:, 1] + centered, y, color="C0", lw=3)
+
     for ax, names, ylabel, title in zip(
         axes, (["Intercept", "shift"], ["age_c", "age_c:shift"]),
         ("Predicted words produced at 24 months", "Predicted vocabulary gain\n(words per 3-month interval)"),
         ("A. Vocabulary level", "B. Vocabulary growth"),
     ):
-        y = X @ fits["r-AAC"][2].params[names]
-        ci = z975 * np.sqrt(np.einsum("ij,jk,ik->i", X, fits["r-AAC"][2].cov_params().loc[names, names], X))
-        ax.fill_between(X[:, 1] + centered, y - ci, y + ci, color="C0", alpha=0.2, ec="none")
-        ax.plot(X[:, 1] + centered, y, color="C0", lw=3)
+        _band(ax, names)
         ax.plot(x, np.full(len(x), 0.03), "|", color="0.4", ms=10, transform=ax.get_xaxis_transform())
         ax.set(xlabel="r-AAC developmental-shift score\n(endpoint-oriented to midpoint-oriented)", ylabel=ylabel, title=title)
         ax.spines[["top", "right"]].set_visible(False)
     fig.suptitle("r-AAC developmental shift and expressive vocabulary")
-    fig.savefig(this_dir / f"fig_cdi_raac_{fig_name}", dpi=300)
+    _save(fig, this_dir / f"fig_cdi_raac_{fig_name}")
+    # Brain-behavior: observed words at 24 mo (A) and trajectories (B) by r-AAC shift
+    traj = cdi.merge(shift.query("roi == 'r-AAC'")[["subject", "shift"]], on="subject")
+    norm = plt.Normalize(x.min(), x.max())
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+    _band(axes[0], ["Intercept", "shift"])
+    at24 = traj[traj["age"] == 24]
+    axes[0].scatter(at24["shift"], at24["words"], c=at24["shift"], norm=norm, ec="k", zorder=3)
+    for _, d in traj.groupby("subject"):
+        axes[1].plot(d["age"], d["words"], "o-", color=plt.cm.viridis(norm(d["shift"].iloc[0])), ms=3)
+    fig.colorbar(plt.cm.ScalarMappable(norm), ax=axes[1], label="r-AAC developmental-shift score")
+    axes[0].set(xlabel="r-AAC developmental-shift score", ylabel="Words produced at 24 months", title="A. Shift vs. vocabulary (model ± 95% CI)")
+    axes[1].set(xlabel="Age (months)", ylabel="Words produced", title="B. Vocabulary trajectories", xticks=sorted(traj["age"].unique()))
+    for ax in axes:
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.suptitle(f"r-AAC developmental shift and expressive vocabulary (N={traj['subject'].nunique()})")
+    _save(fig, this_dir / f"fig_cdi_brain_behavior_{fig_name}")
     # Figure 3: forest plots of shift (A, B) and r-AAC component (C, D) coefficients
     comps = ("midpoint_increase", "endpoint_decrease")
     rows = (
@@ -636,7 +823,7 @@ if cdi_path.is_file():
         ax.set_title(f"{'ABCD'[ai]}. {title}: vocabulary {('level', 'growth')[ai % 2]}", loc="left", fontweight="bold")
         ax.set_xlabel(("Association with words produced at 24 months", "Association with vocabulary growth\n(words per 3-month interval)")[ai % 2])
     fig.suptitle("Neural developmental shifts and expressive vocabulary")
-    fig.savefig(this_dir / f"fig_cdi_forest_{fig_name}", dpi=300)
+    _save(fig, this_dir / f"fig_cdi_forest_{fig_name}")
 else:
     out.append(f"Model 2: {cdi_path.name} not found, skipping")
 print("\n".join(out))
