@@ -124,7 +124,6 @@ bad_subjects = (
     "sub-228",
     "sub-302",
     "sub-307",
-    # missing ses-a
     "sub-317",
     # no counts for deviant wa at 6mo, but also not rsync'ed
     # "sub-232",  # no AM
@@ -445,3 +444,200 @@ for hi, hemi in enumerate(hemis):
             ax.bar(x, meas.mean(axis=1), yerr=meas.std(axis=1) / np.sqrt(meas.shape[1]), color=task_colors[condition], alpha=0.75, label=condition, zorder=4)
             ax.plot(x, meas, marker="o", label=condition, color=task_colors[condition], linewidth=1, zorder=3, alpha=0.5)
 fig_scatter.savefig(this_dir / f"scatter_{plot_extra}.png", dpi=300)
+
+# %%
+# Statistics: replicate the manuscript models from the CSV written above.
+# Model 1: value ~ age * cond * hemi * roi + (1 | subject), Type III F tests.
+# The design is balanced, so OLS with subject as a fixed factor gives the same F
+# tests and variance components as the mixed model with Satterthwaite df.
+# Model 2 (shift vs. CDI words produced) needs analysis/cdi.csv (subject,age,words).
+import itertools  # noqa: E402
+
+import pandas as pd  # noqa: E402
+import statsmodels.formula.api as smf  # noqa: E402
+from scipy import stats  # noqa: E402
+from statsmodels.stats.anova import anova_lm  # noqa: E402
+from statsmodels.stats.multitest import multipletests  # noqa: E402
+
+stats_window = "350-500ms"  # reproduces the marginal means in the manuscript
+stats_exclude = ("sub-131",)  # CDI below 10th percentile
+stats_rois = {"STG": "AAC", "IFG": "IFC", "PMC": "PMC"}  # manuscript names
+df = pd.read_csv(csv_path)
+df["roi"] = df["label"].str[:-3].map(
+    {label_short_names[k]: v for k, v in stats_rois.items()}
+)
+df["hemi"] = df["label"].str[-2:]
+df["age"] = df["session"].map(dict(zip(sessions, ("2mo", "6mo"))))
+df["cond"] = df["condition"].map({"deviant": "endpoint", "standard": "midpoint"})
+df = df[(df["window"] == stats_window) & ~df["subject"].isin(stats_exclude)]
+df = df.dropna(subset=["roi", "cond"])
+factors = ("age", "cond", "hemi", "roi")
+n_subj = df["subject"].nunique()
+assert (df.groupby("subject").size() == 24).all()  # balanced
+out = [f"Model 1: {stats_window}, N={n_subj} (excluded {stats_exclude})"]
+
+
+def _anova(data, factors):
+    """Type III F tests; returns residual and subject-intercept variances."""
+    terms = " * ".join(f"C({f}, Sum)" for f in factors)
+    ols = smf.ols(f"value ~ C(subject) + {terms}", data).fit()
+    table = anova_lm(ols, typ=3)
+    for name, row in table.iloc[:-1].drop(index=["Intercept", "C(subject)"]).iterrows():
+        name = name.replace("C(", "").replace(", Sum)", "").replace(":", " x ")
+        out.append(
+            f"  {name:<24} F({row['df']:0.0f}, {ols.df_resid:0.0f}) = "
+            f"{row['F']:0.4f}, p = {row['PR(>F)']:0.4f}"
+        )
+    ms_subj = table.loc["C(subject)", "sum_sq"] / table.loc["C(subject)", "df"]
+    n_per = len(data) // data["subject"].nunique()
+    return ols.mse_resid, (ms_subj - ols.mse_resid) / n_per
+
+
+def _contrasts(title, ests, var):
+    """Holm-corrected z-tests; ests is {name: estimate}, var their variance."""
+    est, se = np.array(list(ests.values())), np.sqrt(var)
+    p = 2 * stats.norm.sf(np.abs(est / se))
+    ci = stats.norm.ppf(0.975) * se
+    out.append(f"  {title} (SE = {se:0.4f}):")
+    for name, e, p_, ph in zip(ests, est, p, multipletests(p, method="holm")[1]):
+        out.append(
+            f"    {name:<10} est = {e:7.4f}, 95% CI [{e - ci:0.4f}, {e + ci:0.4f}], "
+            f"z = {e / se:6.3f}, p = {p_:0.4f}, pHolm = {ph:0.4f}"
+        )
+
+
+sigma2, tau2 = _anova(df, factors)
+for factor in factors:
+    means = df.groupby(factor)["value"].mean()
+    se = np.sqrt(tau2 / n_subj + sigma2 * len(means) / len(df))
+    means = ", ".join(f"{k} = {v:0.4f}" for k, v in means.items())
+    out.append(f"  Marginal means: {means} (SE = {se:0.4f})")
+roi_pairs = list(itertools.combinations(stats_rois.values(), 2))
+means = df.groupby("roi")["value"].mean()
+_contrasts(
+    "ROI", {f"{a} - {b}": means[a] - means[b] for a, b in roi_pairs}, 6 * sigma2 / len(df)
+)
+means = df.groupby(["roi", "age"])["value"].mean().unstack()
+means = means["6mo"] - means["2mo"]
+_contrasts("6mo - 2mo within ROI", means.to_dict(), 12 * sigma2 / len(df))
+_contrasts(
+    "6mo - 2mo between ROIs",
+    {f"{a} - {b}": means[a] - means[b] for a, b in roi_pairs},
+    24 * sigma2 / len(df),
+)
+for age, this_df in df.groupby("age"):
+    means = this_df.groupby("cond")["value"].mean().round(4).to_dict()
+    out.append(f"Model 1 at {age} only (random intercept): {means}")
+    _anova(this_df, factors[1:])
+
+# Model 2: (6m midpoint - 6m endpoint) - (2m midpoint - 2m endpoint) vs. vocabulary
+wide = df.pivot_table(index=["subject", "hemi", "roi"], columns=["cond", "age"], values="value")
+shift = pd.DataFrame(
+    {
+        "endpoint_decrease": wide["endpoint", "2mo"] - wide["endpoint", "6mo"],
+        "midpoint_increase": wide["midpoint", "6mo"] - wide["midpoint", "2mo"],
+    }
+).reset_index()
+shift["shift"] = shift["endpoint_decrease"] + shift["midpoint_increase"]
+shift["roi"] = shift.pop("hemi").str[0] + "-" + shift["roi"]
+shift.to_csv(this_dir / f"shift_{plot_extra}_{stats_window}.csv", index=False)
+z975 = stats.norm.ppf(0.975)
+
+
+def _forest(ax, names, est, se, colors, markers="o", p=None):
+    for yi, (e, s, c, m) in enumerate(zip(est, se, colors, itertools.cycle(markers))):
+        ax.errorbar(e, yi, xerr=z975 * s, color=c, marker=m, mec="k", ms=7, capsize=3)
+        if p is not None:
+            ax.text(1.02, yi, f"= {p[yi]:0.3f}", transform=ax.get_yaxis_transform(), va="center")
+    if p is not None:
+        ax.text(1.02, 1.02, "Holm p", transform=ax.transAxes)
+    ax.axvline(0, color="0.4", ls="--", lw=1, zorder=0)
+    ax.set(yticks=range(len(names)), yticklabels=names, ylim=(-0.7, len(names) - 0.3))
+    ax.grid(axis="x", color="0.9")
+    ax.tick_params(axis="y", length=0)
+    for key in ("top", "right", "left"):
+        ax.spines[key].set_visible(False)
+
+
+# Figure 1: endpoint - midpoint by ROI, hemi and age (within-subject SE from Model 1)
+means = df.groupby(["roi", "hemi", "age", "cond"])["value"].mean().unstack()
+diff, se = means["endpoint"] - means["midpoint"], np.sqrt(2 * sigma2 / n_subj)
+fig, axes = plt.subplots(3, 2, figsize=(10, 6), sharex=True, layout="constrained")
+for ax, (roi, hemi) in zip(axes.flat, itertools.product(stats_rois.values(), hemis)):
+    _forest(ax, ["2m", "6m"], diff[roi, hemi], [se] * 2, ["#0072B2", "#D55E00"], "os")
+    ax.set_title(f"{roi}: {dict(lh='Left', rh='Right')[hemi]} hemisphere")
+fig.supxlabel("Endpoint - midpoint estimated response difference (95% Wald CI)")
+fig.suptitle("Neural differentiation by age, hemisphere, and region")
+fig.savefig(this_dir / f"fig_model1_{plot_extra}_{stats_window}.png", dpi=300)
+cdi_path = this_dir / "cdi.csv"
+if cdi_path.is_file():
+    cdi = pd.read_csv(cdi_path).dropna(subset=["words"])
+    cdi["age_c"] = (cdi["age"] - 24) / 3.0  # 3-month units, centered at 24 mo
+
+    def _cdi_model(roi, predictors):
+        """Random-intercept model of words on age_c * each predictor (Holm z-tests)."""
+        data = cdi.merge(shift[shift["roi"] == roi], on="subject")
+        centered = data.drop_duplicates("subject")[predictors].mean()
+        data[predictors] -= centered
+        formula = "words ~ " + " + ".join(f"age_c * {pred}" for pred in predictors)
+        fit = smf.mixedlm(formula, data, groups="subject").fit(reml=True)
+        terms = [f"{pre}{pred}" for pre in ("", "age_c:") for pred in predictors]
+        return data["subject"].nunique(), terms, fit, centered
+
+    def _report(roi, term, fit, p_holm):
+        holm[roi, term] = p_holm
+        out.append(
+            f"  {roi} {term:<24} b = {fit.params[term]:7.2f}, SE = {fit.bse[term]:0.2f}, "
+            f"z = {fit.tvalues[term]:0.3f}, p = {fit.pvalues[term]:0.4f}, pHolm = {p_holm:0.4f}"
+        )
+
+    cdi_rois, holm = ("l-IFC", "r-IFC", "l-AAC", "r-AAC"), dict()
+    fits = {roi: _cdi_model(roi, ["shift"]) for roi in cdi_rois}
+    out.append(f"Model 2: N={fits['r-AAC'][0]} (z-tests; the manuscript reports t)")
+    for term in fits["r-AAC"][1]:  # level at 24 mo, then growth per 3 mo
+        p = [fits[roi][2].pvalues[term] for roi in cdi_rois]
+        for roi, ph in zip(cdi_rois, multipletests(p, method="holm")[1]):
+            _report(roi, term, fits[roi][2], ph)
+    # r-AAC decomposition, mutually adjusted
+    _, terms, fit, _ = _cdi_model("r-AAC", ["endpoint_decrease", "midpoint_increase"])
+    for term, ph in zip(terms, multipletests(fit.pvalues[terms], method="holm")[1]):
+        _report("r-AAC", term, fit, ph)
+    fig_name = f"{plot_extra}_{stats_window}.png"
+    # Figure 2: r-AAC model predictions vs. (uncentered) shift score
+    centered = fits["r-AAC"][3]["shift"]
+    x = shift.query("roi == 'r-AAC' and subject in @cdi.subject")["shift"]
+    X = np.c_[np.ones(100), np.linspace(x.min(), x.max(), 100) - centered]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+    for ax, names, ylabel, title in zip(
+        axes, (["Intercept", "shift"], ["age_c", "age_c:shift"]),
+        ("Predicted words produced at 24 months", "Predicted vocabulary gain\n(words per 3-month interval)"),
+        ("A. Vocabulary level", "B. Vocabulary growth"),
+    ):
+        y = X @ fits["r-AAC"][2].params[names]
+        ci = z975 * np.sqrt(np.einsum("ij,jk,ik->i", X, fits["r-AAC"][2].cov_params().loc[names, names], X))
+        ax.fill_between(X[:, 1] + centered, y - ci, y + ci, color="C0", alpha=0.2, ec="none")
+        ax.plot(X[:, 1] + centered, y, color="C0", lw=3)
+        ax.plot(x, np.full(len(x), 0.03), "|", color="0.4", ms=10, transform=ax.get_xaxis_transform())
+        ax.set(xlabel="r-AAC developmental-shift score\n(endpoint-oriented to midpoint-oriented)", ylabel=ylabel, title=title)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.suptitle("r-AAC developmental shift and expressive vocabulary")
+    fig.savefig(this_dir / f"fig_cdi_raac_{fig_name}", dpi=300)
+    # Figure 3: forest plots of shift (A, B) and r-AAC component (C, D) coefficients
+    comps = ("midpoint_increase", "endpoint_decrease")
+    rows = (
+        ("Composite shift", cdi_rois, [fits[r][2] for r in cdi_rois], ["shift"] * 4, cdi_rois, ["0.45"] * 3 + ["tab:red"]),
+        ("r-AAC components", ["r-AAC"] * 2, [fit] * 2, comps, [c.replace("_", " ").capitalize() for c in comps], ["tab:red", "tab:blue"]),
+    )
+    fig, axes = plt.subplots(2, 2, figsize=(12, 7), layout="constrained")
+    for ai, (ax, ((title, rois, fs, preds, names, colors), pre)) in enumerate(zip(axes.flat, itertools.product(rows, ("", "age_c:")))):
+        terms = [pre + pred for pred in preds]
+        est, se = ([getattr(f, a)[t] for f, t in zip(fs, terms)] for a in ("params", "bse"))
+        _forest(ax, names, est, se, colors, p=[holm[r, t] for r, t in zip(rois, terms)])
+        ax.set_title(f"{'ABCD'[ai]}. {title}: vocabulary {('level', 'growth')[ai % 2]}", loc="left", fontweight="bold")
+        ax.set_xlabel(("Association with words produced at 24 months", "Association with vocabulary growth\n(words per 3-month interval)")[ai % 2])
+    fig.suptitle("Neural developmental shifts and expressive vocabulary")
+    fig.savefig(this_dir / f"fig_cdi_forest_{fig_name}", dpi=300)
+else:
+    out.append(f"Model 2: {cdi_path.name} not found, skipping")
+print("\n".join(out))
+(this_dir / f"stats_{plot_extra}_{stats_window}.txt").write_text("\n".join(out) + "\n")
