@@ -56,7 +56,7 @@ It can be invoked using standard `MNE-BIDS-Pipeline` mechanics:
 
 ## Post-hoc source analysis
 
-`python analysis/source_space.py` uses the 30 subjects with both tasks at both ages (`analysis/sync_to_machine.sh` rsyncs the needed derivatives to another machine). It equalizes trial counts across conditions, computes dSPM, morphs to `fsaverage`, and extracts ROI time courses from `HCPMMP1_combined` labels (cached in `analysis/label_data`; delete to recompute). Outputs in `analysis`, with `<...>` like `dSPM_eq_combined`:
+`python analysis/source_space.py` uses every subject with clean `SylMMN` epochs at both ages (the AM task is not used) (`analysis/sync_to_machine.sh` rsyncs the needed derivatives to another machine). It equalizes trial counts across standard, /ba/, and /wa/, computes dSPM, morphs to `fsaverage`, and extracts ROI time courses from `HCPMMP1_combined` labels (cached in `analysis/label_data`; delete to recompute). Outputs in `analysis`, with `<...>` like `dSPM_mmn-eq_combined`:
 
 - `source_space_<...>.png`: group ROI time courses per age and condition
 - `source_space_<...>.csv`: window means per subject, session, condition, and label

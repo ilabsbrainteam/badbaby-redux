@@ -80,7 +80,7 @@ sub-229_ses-b: MEG0111
 sub-231_ses-a: MEG0141
 sub-231_ses-b: MEG0141
 sub-232_ses-a: MEG0141
-sub-232_ses-b: null
+sub-232_ses-b: MEG0141
 sub-233_ses-a: MEG0141
 sub-233_ses-b: MEG0111
 sub-301_ses-a: MEG0111

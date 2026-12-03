@@ -31,16 +31,13 @@ bids_root: PathLike | None = root / "bids-data"
 subjects_dir: PathLike | None = bids_root / "derivatives" / "freesurfer" / "subjects"
 sessions: list[str] | Literal["all"] = ["a", "b"]
 allow_missing_sessions: bool = True
+allow_missing_tasks: bool = True  # e.g., 120, 129, 229, 232 lack AM in one session
 task: list[str] | str = [_AM_str, _MMN_str]
 subjects: Sequence[str] | Literal["all"] = "all"
 # subjects = safe_load((_pipeline_root / "subs-extra-ecg-proj.yaml").read_text("utf-8"))
 exclude_subjects: Sequence[str] = [
-    # No AM:
-    "120",
-    "129",
+    # MMN at one age only (and AM only at the other):
     "208",
-    "229",
-    "232",
     # No MMN:
     "215",
     "227",

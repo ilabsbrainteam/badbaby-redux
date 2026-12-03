@@ -27,7 +27,7 @@ Done:
   - 4 traces: standard, deviant/ba, deviant (ba+wa), am
   - Time windows: 2mo=(200-375), 6mo=(150-250)
 - Did trial count EQ within session
-- Did trial count EQ across just standard+amtone
+- Trial count EQ is within the MMN task only (the AM task is no longer used)
 - Compute and plot measure:
   - (S-M)/sqrt(S*M) (S=STG/AAC, M=Motor/PMC)
 - output CSV of windowed means
@@ -40,7 +40,6 @@ TODO:
 - Instead of vector, try using mean_flip (and make sure they're oriented the same way)
 - Morph annotation to subject and compute label op instead of using a morph to fsaverage
 - Different loose value?
-- Look into incomplete subjects (bad_subjects below)
 """
 import json
 import sys
@@ -57,13 +56,13 @@ sys.path.append(str(Path(__file__).parents[1] / "pipeline"))
 import config
 
 # Params
-conditions = config.conditions
-tasks = tuple(config.task)
-assert tasks == tuple(conditions)
+conditions = {k: v for k, v in config.conditions.items() if "MMN" in k}  # no AM
+tasks = tuple(conditions)
+assert len(tasks) == 1, tasks
 all_conditions = tuple(sum(conditions.values(), []))
 sessions = tuple(f"ses-{s}" for s in config.sessions)
 assert len(sessions) == 2, sessions
-tmax = min(config.epochs_tmax.values())  # could use (-0.1, 0.7) for equiv with orig
+tmax = config.epochs_tmax[tasks[0]]  # could use (-0.1, 0.7) for equiv with orig
 tmin = config.epochs_tmin
 assert tmin == -0.2, tmin
 label_short_names = {  # short name: HCPMMP1_combined name
@@ -85,8 +84,7 @@ assert sfreq == 200.
 times = np.arange(int(round((tmax - tmin) * sfreq)) + 1) / sfreq + tmin
 method =  "dSPM"
 # method = "eLORETA"
-# trial_count_eq = "eq-std-am-only"
-trial_count_eq = True
+trial_count_eq = True  # across standard, deviant/ba, deviant/wa (not the AM task)
 plot_tasks = "combined"
 # plot_tasks = "separate"
 stats_window = "350-500ms"  # reproduces the marginal means in the manuscript
@@ -112,31 +110,10 @@ def _save(fig, path):
 def _aves(subject, session):
     deriv_root = data_path / subject / session / "meg"
     subj_sess = f"{subject}_{session}"
-    # Though maybe we want concat epochs baseline cov?
-    all_epochs = list()
-    for task in tasks:
-        epochs_path = deriv_root / f"{subj_sess}_task-{task}_proc-clean_epo.fif"
-        these_epochs = mne.read_epochs(epochs_path, preload=True)
-        these_epochs.crop(tmin=None, tmax=tmax)
-        assert "amtone" == tasks[0].lower()
-        if task == tasks[0]:
-            # Need to re-number it so there are not colissions
-            assert np.allclose(these_epochs.events[:, 2], 1)
-            key = list(these_epochs.event_id)[0]
-            assert len(these_epochs.event_id) == 1, these_epochs.event_id
-            these_epochs.events[:, 2] = 1001
-            these_epochs.event_id[key] = 1001
-        all_epochs.append(these_epochs)
-    epochs = mne.concatenate_epochs(  # ignore dropped annots
-        all_epochs, verbose="error",
-    )
+    epochs_path = deriv_root / f"{subj_sess}_task-{tasks[0]}_proc-clean_epo.fif"
+    epochs = mne.read_epochs(epochs_path, preload=True).crop(tmin=None, tmax=tmax)
     if trial_count_eq:
-        if trial_count_eq is True:
-            eq_conditions = [cond for cond in all_conditions if cond != "deviant"]
-        else:
-            assert trial_count_eq == "eq-std-am-only"
-            eq_conditions = ["standard", "amtone"]
-        epochs.equalize_event_counts(eq_conditions)
+        epochs.equalize_event_counts([c for c in all_conditions if c != "deviant"])
     assert np.allclose(times, epochs.times)
     aves = dict()
     for condition in all_conditions:
@@ -175,31 +152,15 @@ fsaverage_src = mne.read_source_spaces(
 )
 del found_names, parc
 
-bad_subjects = (
-    # missing ses-b
-    "sub-123",
-    "sub-125",
-    "sub-126",
-    "sub-132",
-    "sub-218",
-    "sub-222",
-    "sub-228",
-    "sub-302",
-    "sub-307",
-    "sub-317",
-    # no counts for deviant wa at 6mo, but also not rsync'ed
-    # "sub-232",  # no AM
+# Use everyone with clean MMN epochs at both ages
+subjects = tuple(
+    path.name for path in sorted(data_path.glob("sub-*"))
+    if all(
+        (path / ses / "meg" / f"{path.name}_{ses}_task-{tasks[0]}_proc-clean_epo.fif").is_file()
+        for ses in sessions
+    )
 )
-expected_subjects = [
-    f"sub-{s}" for s in "116 117 119 122 124 127 128 130 131 133 134 209 211 220 223 224 225 226 231 233 301 304 309 310 311 314 316 318 319 320".split()
-]
-subjects = sorted(path.name for path in data_path.glob("sub-*"))
-for bad_subject in bad_subjects:
-    subjects.pop(subjects.index(bad_subject))
-subjects = tuple(subjects)
-assert set(subjects) == set(expected_subjects), set(subjects).symmetric_difference(set(expected_subjects))
-assert len(subjects) == 30, len(subjects)
-print(f"Using {len(subjects)=} after excluding {len(bad_subjects)=}")
+print(f"Using {len(subjects)} subjects: {' '.join(s[4:] for s in subjects)}")
 subjects_sessions = tuple(
     (subject, session)
     for subject in subjects
@@ -207,10 +168,7 @@ subjects_sessions = tuple(
 )
 extra = f"{method}"
 if trial_count_eq:
-    if trial_count_eq is True:
-        extra += "_eq"
-    else:
-        extra += f"_{trial_count_eq}"
+    extra += "_mmn-eq"
 for ssi, (subject, session) in enumerate(tqdm(
     subjects_sessions, desc="subject/session", miniters=1, mininterval=0.0
 )):
@@ -284,10 +242,9 @@ for ssi, (subject, session) in enumerate(subjects_sessions):
     all_data[ri, ci] = data
     all_nave[ri, ci] = this_label_data["nave"]
     all_brain[ri, ci] = this_label_data["brain_data"]
-if trial_count_eq is True:
+if trial_count_eq:
     assert np.isclose(all_nave[:, :, :1], all_nave, atol=1).all()
-elif trial_count_eq == "eq-std-am-only":
-    assert np.isclose(all_nave[:, :, all_conditions.index("standard")], all_nave[:, :, all_conditions.index("amtone")]).all()
+print(f"Mean (range) nave: {all_nave.mean(0).mean(-1)} ({all_nave.min()}-{all_nave.max()})")
 
 # Do the plotting
 n_row = len(label_names)
@@ -349,8 +306,6 @@ for sti, (session, task) in enumerate(sessions_tasks):
         for spine in ("top", "right"):
             ax.spines[spine].set_visible(False)
         for cond in conditions[task]:  # trace level (task)
-            if trial_count_eq == "eq-std-am-only" and cond not in ("standard", "amtone"):
-                continue
             cond_idx = all_conditions.index(cond)
             data = np.linalg.norm(
                 all_data[:, sessions.index(session), cond_idx, li, :, :],
@@ -386,13 +341,7 @@ for sti, (session, task) in enumerate(sessions_tasks):
         ax.set_xlim(times[0], times[-1])
         ax.axvspan(*regions[session], facecolor="tab:green", alpha=0.1, zorder=1, edgecolor="none")
 title = f"{method} ({method_unit[method]})"
-if trial_count_eq is True:
-    title += "\n(trial count eq.)"
-elif trial_count_eq == "eq-std-am-only":
-    title += "\n(eq. std+am only)"
-else:
-    assert trial_count_eq is False, trial_count_eq
-    title += "\nAll good trials"
+title += "\n(trial count eq.)" if trial_count_eq else "\nAll good trials"
 fig.suptitle(title)
 _save(fig, this_dir / f"source_space_{plot_extra}.png")
 
@@ -442,7 +391,7 @@ fig_scatter, axes_scatter = plt.subplots(
 # Paired-line plots of PMC/STG ratio and IFG/STG ratio (x-axis is 2/6 mo and condition)
 # PMC/STG ratio and IFG/STG ratio
 for hi, hemi in enumerate(hemis):
-    scatter_conditions = ("standard", "amtone")
+    scatter_conditions = ("standard", "deviant")
     for pi, (a_short, b_short) in enumerate((("PMC", "STG"), ("IFG", "STG"))):
         a_idx = label_names.index(f"{label_short_names[a_short]}-{hemi}")
         b_idx = label_names.index(f"{label_short_names[b_short]}-{hemi}")
