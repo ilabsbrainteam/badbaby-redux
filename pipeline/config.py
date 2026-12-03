@@ -65,6 +65,7 @@ mf_int_order: int = 7
 mf_mc: bool = True
 mf_mc_gof_limit: float = 0.95
 mf_mc_dist_limit: float = 0.01
+mf_mc_weighted: bool = False  # match the original (pre-option) processing
 mf_mc_rotation_velocity_limit: float | None = 30  # deg/s
 mf_mc_translation_velocity_limit: float | None = 0.025  # 25 mm/s
 mf_extra_kws: dict[str, Any] = dict(bad_condition="ignore")

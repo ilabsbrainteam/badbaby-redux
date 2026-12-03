@@ -5,10 +5,10 @@ SUBDIR=bids-data/derivatives/mne-bids-pipeline
 
 set -exo pipefail
 
-# Epochs, forward, cov, rank
+# What source_space.py reads: clean MMN epochs, forward, cov, rank
 rsync -avP \
     --include="sub-*/" --include="sub-*/ses-*/" --include="sub-*/ses-*/meg/" \
-    --include="**/*_epo.fif" \
+    --include="**/*_task-SylMMN_proc-clean_epo.fif" \
     --include="**/*_fwd.fif" \
     --include="**/*_cov.fif" \
     --include="**/*_rank.json" \
