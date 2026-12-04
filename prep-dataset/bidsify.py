@@ -272,10 +272,17 @@ for data_folder in sorted(orig_data.rglob("bad_*/raw_fif/")):
             # write the (surrogate) MRI in the BIDS derivatives tree. Since we have
             # separate MRIs for different sessions (they're months apart, and these are
             # infants), we need to rename the subject folder (and some of the files) to
-            # use a compound "subject" name like `sub-XXX_ses-Y`
-            anat_to_write = (subj, session)
+            # use a compound "subject" name like `sub-XXX_ses-Y`. If this task was done
+            # on a different day (e.g., anat/bad_301b_mmn), use that day's anatomy (the
+            # session's other task must then be in bad-files.yaml)
+            anat_subj = f"{full_subj}_{task_code}"
+            if not (mri_dir / anat_subj).is_dir():
+                anat_subj = full_subj
+            anat_to_write = (subj, session, anat_subj)
             compound_subj_name = f"sub-{subj}_ses-{session}"
             if last_anat_written != anat_to_write:
+                # one anatomy per session
+                assert (last_anat_written or ())[:2] != (subj, session), anat_to_write
                 # update our signal variable
                 last_anat_written = anat_to_write
 
@@ -286,29 +293,24 @@ for data_folder in sorted(orig_data.rglob("bad_*/raw_fif/")):
                     / "subjects"
                     / compound_subj_name
                 )
-                # handle cases where one task was done on a different day
-                if len(full_subj.split("_")) > 2:
-                    compound_subj_name = f"{compound_subj_name}_task-{task_code}"
-                    anat_path = anat_path.with_name(compound_subj_name)
-                    anat_to_write = (*anat_to_write, task_code)
-                for dirpath, dirnames, filenames in (mri_dir / full_subj).walk():
+                for dirpath, dirnames, filenames in (mri_dir / anat_subj).walk():
                     for dirname in dirnames:
                         # adjust "subject" name when it's the foldername
-                        dirname_out = dirname.replace(full_subj, compound_subj_name)
+                        dirname_out = dirname.replace(anat_subj, compound_subj_name)
                         (anat_path / dirname_out).mkdir(parents=True, exist_ok=True)
                     for fname in filenames:
                         # adjust "subject" name when it's incorporated into filenames
                         # (e.g. for the trans- and BEM files)
-                        fname_out = fname.replace(full_subj, compound_subj_name)
+                        fname_out = fname.replace(anat_subj, compound_subj_name)
                         target = (
                             anat_path
-                            / dirpath.relative_to(mri_dir / full_subj)
+                            / dirpath.relative_to(mri_dir / anat_subj)
                             / fname_out
                         )
                         hardlink(source=dirpath / fname, target=target, dry_run=dry_run)
                 # now use MNE-BIDS to (re)write the T1, so we can get the side
                 # effect of converting the trans file to a JSON sidecar
-                t1_fname = mri_dir / full_subj / "mri" / "T1.mgz"
+                t1_fname = mri_dir / anat_subj / "mri" / "T1.mgz"
                 trans = mne.read_trans(anat_path / f"{compound_subj_name}_trans.fif")
                 landmarks = get_anat_landmarks(
                     image=t1_fname,

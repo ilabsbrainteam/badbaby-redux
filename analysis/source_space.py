@@ -773,6 +773,70 @@ if cdi_path.is_file():
         ax.set_xlabel(("Association with words produced at 24 months", "Association with vocabulary growth\n(words per 3-month interval)")[ai % 2])
     fig.suptitle("Neural developmental shifts and expressive vocabulary")
     _save(fig, this_dir / f"fig_cdi_forest_{fig_name}")
+    # Model 2 (sigmoid): per-infant logistic growth curve with asymptotes at 0 and 680
+    # words (fit from Dan's sigmoid_fit.py), then OLS of its parameters on the shift scores:
+    # sig_midpoint = age (months) at 340 words, sig_slope = steepness (1/month).
+    # A binomial GLM (logistic regression) is a simpler alternative with a slightly worse fit:
+    # b0, b1 = sm.GLM(np.c_[words, 680 - words], sm.add_constant(age),
+    #                 family=sm.families.Binomial()).fit().params  # slope b1, midpoint -b0 / b1
+    from scipy.optimize import curve_fit  # noqa: E402
+
+    def _logistic(x, midpoint, slope):
+        return 680 / (1 + np.exp(-slope * (x - midpoint)))
+
+    sig_names = ["sig_midpoint", "sig_slope"]
+    sig = cdi.groupby("subject")[["age", "words"]].apply(lambda d: pd.Series(curve_fit(
+        _logistic, d["age"], d["words"], p0=[d["age"].median(), d["age"].std(ddof=0)],
+        bounds=([0, np.finfo(float).eps], [680, np.inf]), maxfev=10_000)[0], index=sig_names))
+    sig["sig_rmse"] = [
+        np.sqrt(np.mean((_logistic(d["age"], *sig.loc[s, sig_names]) - d["words"]) ** 2))
+        for s, d in cdi.groupby("subject")
+    ]
+    sig = sig.reset_index()  # leading columns of the shift CSV (blank without CDI scores)
+    lead = ["subject"] + list(sig.columns[1:])
+    shift.merge(sig, on="subject", how="left")[lead + list(shift.columns[1:])].to_csv(
+        this_dir / f"shift_{plot_extra}_{stats_window}.csv", index=False)
+    sig = sig.merge(shift, on="subject")
+    out.append(
+        f"Model 2 (sigmoid): N={sig['subject'].nunique()}, OLS t-tests; fit RMSE median "
+        f"{sig['sig_rmse'].median():0.1f}, max {sig['sig_rmse'].max():0.1f} words"
+    )
+
+    def _sig_report(roi, param, preds):
+        fit = smf.ols(f"{param} ~ " + " + ".join(preds), sig[sig["roi"] == roi]).fit()
+        rho = stats.spearmanr(fit.model.exog[:, 1], fit.model.endog)[0] if len(preds) == 1 else np.nan
+        return [(f"  {roi} {param} ~ {pred:<18} b = {fit.params[pred]:7.3f}, SE = {fit.bse[pred]:0.3f}, "
+                 f"t({fit.df_resid:0.0f}) = {fit.tvalues[pred]:0.3f}, p = {fit.pvalues[pred]:0.4f}",
+                 fit.pvalues[pred], rho) for pred in preds]
+
+    for param in sig_names:
+        res = sum((_sig_report(roi, param, ["shift"]) for roi in cdi_rois), [])
+        res += _sig_report("r-AAC", param, ["endpoint_decrease", "midpoint_increase"])
+        ph = np.r_[multipletests([r[1] for r in res[:4]], method="holm")[1],
+                   multipletests([r[1] for r in res[4:]], method="holm")[1]]
+        out += [f"{r[0]}, pHolm = {p:0.4f}" + (f", Spearman = {r[2]:0.3f}" if np.isfinite(r[2]) else "")
+                for r, p in zip(res, ph)]
+    # Figure: sigmoid fits and their parameters vs. the r-AAC shift score
+    sr = sig[sig["roi"] == "r-AAC"]
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
+    xs = np.linspace(12, 36, 100)
+    for _, r in sr.iterrows():
+        d = cdi[cdi["subject"] == r["subject"]]
+        color = plt.cm.viridis(norm(r["shift"]))
+        axes[0].plot(xs, _logistic(xs, r["sig_midpoint"], r["sig_slope"]), color=color, lw=1)
+        axes[0].plot(d["age"], d["words"], "o", color=color, ms=3)
+    axes[0].set(xlabel="Age (months)", ylabel="Words produced", title="A. Sigmoid fits")
+    for ax, param, ylabel, title in zip(
+        axes[1:], sig_names, ("Age at 340 words (months)", "Sigmoid slope (1/month)"),
+        ("B. Sigmoid midpoint", "C. Sigmoid slope"),
+    ):
+        ax.scatter(sr["shift"], sr[param], c=sr["shift"], norm=norm, ec="k")
+        ax.plot(sr["shift"], np.polyval(np.polyfit(sr["shift"], sr[param], 1), sr["shift"]), color="0.4", zorder=0)
+        ax.set(xlabel="r-AAC developmental-shift score", ylabel=ylabel, title=title)
+    for ax in axes:
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.colorbar(plt.cm.ScalarMappable(norm), ax=axes[0], label="r-AAC developmental-shift score")
+    _save(fig, this_dir / f"fig_cdi_sigmoid_{fig_name}")
 else:
     out.append(f"Model 2: {cdi_path.name} not found, skipping")
 print("\n".join(out))

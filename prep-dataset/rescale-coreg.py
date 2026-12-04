@@ -189,7 +189,7 @@ for subject in subjects:
             for dist in (10e-3, 5e-3):  # 10mm, 5mm
                 coreg.omit_head_shape_points(distance=dist)
                 # if any points were actually dropped, refit
-                if new_n_pts := coreg.compute_dig_mri_distances().size < n_pts:
+                if (new_n_pts := coreg.compute_dig_mri_distances().size) < n_pts:
                     coreg.fit_icp(n_iterations=10)
                     n_pts = new_n_pts
 

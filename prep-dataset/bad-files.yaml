@@ -3,4 +3,8 @@
 [
   bad_202_ids_raw.fif,  # ValueError: No raw data in bad_202_ids_raw.fif
   bad_212_am_raw.fif,   # triggers are all messed up (only 9 events, no 1-triggers, etc)
+  # AM was on a different day than MMN (different dig and anat/*_mmn, ERM); the pipeline
+  # needs one anatomy per session and the analysis uses only MMN, so drop AM
+  bad_209b_am_raw.fif,
+  bad_301b_am_raw.fif,
 ]
