@@ -80,7 +80,11 @@ parser = argparse.ArgumentParser(
     description="Create BIDS folder structure for badbaby data",
 )
 parser.add_argument("SUBJECTS", type=str, nargs="*", help="Subject IDs to process")
+# TEMPORARY: relink anat/ and rewrite the T1w/trans only (leave raw data and logs alone)
+parser.add_argument("--anat-only", action="store_true")
 args = parser.parse_args()
+anat_only = args.anat_only
+verify_events_against_tab_files &= not anat_only
 subjects_to_process = tuple(args.SUBJECTS)
 if len(subjects_to_process) == 1 and subjects_to_process[0].endswith(":"):
     subjects_to_process = tuple(all_subjects[all_subjects.index(subjects_to_process[0][:-1]):])
@@ -101,7 +105,7 @@ bids_path = BIDSPath(root=bids_root, datatype="meg", suffix="meg", extension=".f
 erm_log = outdir / "log-of-ERM-issues-BIDS.txt"
 score_log = outdir / "log-of-scoring-issues.txt"
 logs = (erm_log, score_log) if verify_events_against_tab_files else (erm_log,)
-for log in logs:
+for log in () if anat_only else logs:
     with open(log, "w") as fid:
         pass
 
@@ -259,7 +263,7 @@ for data_folder in sorted(orig_data.rglob("bad_*/raw_fif/")):
             bids_path.update(task=task_name)
             event_id = event_mappings[task_code] | generic_events
             event_id_rev = {v: k for k, v in event_id.items()}
-            if not dry_run:
+            if not dry_run and not anat_only:
                 write_raw_bids(
                     raw=raw,
                     events=events,
@@ -351,6 +355,8 @@ for data_folder in sorted(orig_data.rglob("bad_*/raw_fif/")):
                         s["subject_his_id"] = compound_subj_name
                     mne.write_source_spaces(src_out, src, overwrite=True)
 
+            if anat_only:
+                continue
             # write the bad channels
             if these_bads and not dry_run:
                 mark_channels(
