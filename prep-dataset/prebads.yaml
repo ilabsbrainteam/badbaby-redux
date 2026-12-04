@@ -18,10 +18,16 @@ sub-116:
     - MEG0313
     - MEG2112
     - MEG0411
-    ERM:
+    ERM: &id005
+    - MEG0122
+    - MEG0313
+    - MEG0331
     - MEG1413
+    - MEG1542
     - MEG1823
     - MEG1931
+    - MEG2112
+    - MEG2521
     - MEG2623
     SylMMN:
     - MEG0313
@@ -71,14 +77,18 @@ sub-119:
     - MEG2112
     - MEG1631
     - MEG2431
-    ERM:
+    ERM: &id001
     - MEG0122
     - MEG0713
+    - MEG0922
     - MEG1433
-    - MEG2112
-    - MEG2643
     - MEG1631
+    - MEG1931
+    - MEG2112
     - MEG2521
+    - MEG2623
+    - MEG2641
+    - MEG2643
     SylMMN:
     - MEG0713
     - MEG2112
@@ -100,14 +110,7 @@ sub-120:
   ses-b:
     AMTone:
     - MEG1821
-    ERM:
-    - MEG0122
-    - MEG0713
-    - MEG0922
-    - MEG1433
-    - MEG2112
-    - MEG1631
-    - MEG2521
+    ERM: *id001
     SylMMN:
     - MEG2112
     - MEG1821
@@ -115,8 +118,10 @@ sub-122:
   ses-a:
     AMTone:
     - MEG0313
-    ERM:
+    ERM: &id006
     - MEG0142
+    - MEG0313
+    - MEG0413
     - MEG0422
     - MEG1543
     - MEG1722
@@ -132,17 +137,22 @@ sub-122:
     - MEG1223
     - MEG1422
     - MEG2112
-    ERM:
+    ERM: &id002
+    - MEG0122
+    - MEG0332
     - MEG0333
     - MEG0812
     - MEG1223
     - MEG1432
-    - MEG1722
+    - MEG1542
     - MEG1543
-    - MEG2112
-    - MEG2623
-    - MEG2521
+    - MEG1722
     - MEG1931
+    - MEG2112
+    - MEG2521
+    - MEG2532
+    - MEG2623
+    - MEG2643
     SylMMN:
     - MEG0432
     - MEG0433
@@ -200,14 +210,7 @@ sub-124:
     - MEG0332
     - MEG2112
     - MEG2532
-    ERM:
-    - MEG0122
-    - MEG1542
-    - MEG2112
-    - MEG2623
-    - MEG2643
-    - MEG2521
-    - MEG1931
+    ERM: *id002
     SylMMN:
     - MEG2532
     - MEG1042
@@ -288,13 +291,15 @@ sub-128:
     - MEG1413
     - MEG1041
     - MEG2112
-    ERM:
+    ERM: &id012
     - MEG0422
+    - MEG0611
     - MEG0933
     - MEG1523
+    - MEG1542
+    - MEG1931
     - MEG2112
     - MEG2623
-    - MEG0611
     SylMMN:
     - MEG0422
     - MEG1413
@@ -315,22 +320,24 @@ sub-129:
     AMTone:
     - MEG0933
     - MEG2112
-    ERM:
+    ERM: &id007
     - MEG0933
     - MEG1523
+    - MEG1831
     - MEG2112
     - MEG2643
-    - MEG1831
     SylMMN:
     - MEG2112
   ses-b:
-    ERM:
-    - MEG1723
-    - MEG2112
-    - MEG2623
+    ERM: &id013
+    - MEG0122
+    - MEG0312
     - MEG0331
     - MEG1041
+    - MEG1723
     - MEG2011
+    - MEG2112
+    - MEG2623
     SylMMN:
     - MEG2633
     - MEG0331
@@ -339,16 +346,17 @@ sub-130:
   ses-a:
     AMTone:
     - MEG2112
-    ERM:
+    ERM: &id014
+    - MEG0122
     - MEG0533
+    - MEG0933
     - MEG1523
     - MEG1643
+    - MEG1831
     - MEG1931
+    - MEG2112
     - MEG2113
     - MEG2623
-    - MEG0933
-    - MEG2112
-    - MEG1831
     SylMMN:
     - MEG0621
     - MEG2112
@@ -357,13 +365,16 @@ sub-130:
     AMTone:
     - MEG1023
     - MEG1321
-    ERM:
-    - MEG0422
+    ERM: &id015
     - MEG0122
+    - MEG0422
+    - MEG1043
     - MEG1142
     - MEG1723
     - MEG2112
+    - MEG2532
     - MEG2623
+    - MEG2643
     SylMMN:
     - MEG2112
     - MEG2142
@@ -373,11 +384,18 @@ sub-131:
     - MEG0413
     - MEG2112
     - MEG1341
-    ERM:
+    ERM: &id004
+    - MEG0333
+    - MEG0923
     - MEG1042
+    - MEG1413
+    - MEG1631
+    - MEG1642
+    - MEG1931
     - MEG2112
     - MEG2133
-    - MEG1931
+    - MEG2623
+    - MEG2643
     SylMMN:
     - MEG2112
   ses-b:
@@ -399,7 +417,7 @@ sub-132:
   ses-a:
     AMTone:
     - MEG2112
-    ERM:
+    ERM: &id003
     - MEG0122
     - MEG1223
     - MEG2112
@@ -410,9 +428,7 @@ sub-132:
 sub-133:
   ses-a:
     AMTone: []
-    ERM:
-    - MEG2112
-    - MEG2623
+    ERM: *id003
     SylMMN:
     - MEG2112
   ses-b:
@@ -456,9 +472,11 @@ sub-134:
     - MEG1041
     - MEG1021
     - MEG2112
-    ERM:
-    - MEG0322
+    ERM: &id017
     - MEG0122
+    - MEG0322
+    - MEG0422
+    - MEG1931
     - MEG2112
     - MEG2623
     SylMMN: []
@@ -478,12 +496,7 @@ sub-208:
     - MEG1321
     - MEG1042
     - MEG2112
-    ERM:
-    - MEG1042
-    - MEG2623
-    - MEG1931
-    - MEG1631
-    - MEG2112
+    ERM: *id004
 sub-209:
   ses-a:
     AMTone:
@@ -510,12 +523,7 @@ sub-209:
     - MEG1741
     - MEG0331
     - MEG1631
-    ERM:
-    - MEG0333
-    - MEG1413
-    - MEG2112
-    - MEG2623
-    - MEG2643
+    ERM: *id004
     SylMMN:
     - MEG0933
     - MEG1042
@@ -534,11 +542,14 @@ sub-211:
     - MEG1941
   ses-b:
     AMTone: []
-    ERM:
+    ERM: &id016
+    - MEG0313
+    - MEG1722
     - MEG1723
+    - MEG2112
     - MEG2213
-    - MEG2623
     - MEG2521
+    - MEG2623
     SylMMN:
     - MEG0931
     - MEG0921
@@ -561,20 +572,12 @@ sub-215:
     AMTone:
     - MEG0423
     - MEG2112
-    ERM:
-    - MEG0313
-    - MEG2112
-    - MEG0331
-    - MEG2521
+    ERM: *id005
 sub-218:
   ses-a:
     AMTone:
     - MEG0413
-    ERM:
-    - MEG0313
-    - MEG0142
-    - MEG0413
-    - MEG1722
+    ERM: *id006
     SylMMN: []
 sub-220:
   ses-a:
@@ -614,13 +617,18 @@ sub-223:
     - MEG0631
     - MEG0621
     - MEG1041
-    ERM:
+    ERM: &id010
+    - MEG0122
+    - MEG0413
+    - MEG0933
+    - MEG1213
     - MEG1723
     - MEG2112
+    - MEG2113
     - MEG2521
     - MEG2532
+    - MEG2611
     - MEG2612
-    - MEG0413
     SylMMN:
     - MEG2113
     - MEG2611
@@ -642,8 +650,9 @@ sub-224:
   ses-a:
     AMTone:
     - MEG2112
-    ERM:
+    ERM: &id009
     - MEG2112
+    - MEG2623
     SylMMN:
     - MEG2112
   ses-b:
@@ -662,9 +671,12 @@ sub-225:
     - MEG1443
     - MEG2613
     - MEG2431
-    ERM:
+    ERM: &id011
+    - MEG0122
+    - MEG0432
     - MEG1823
     - MEG2112
+    - MEG2623
     SylMMN:
     - MEG1223
     - MEG1823
@@ -673,30 +685,26 @@ sub-225:
   ses-b:
     AMTone:
     - MEG2521
-    ERM:
+    ERM: &id008
+    - MEG0641
     - MEG0922
     - MEG1143
+    - MEG1621
     - MEG2112
     - MEG2623
-    - MEG1621
     SylMMN: []
 sub-226:
   ses-a:
     AMTone:
     - MEG2112
-    ERM:
-    - MEG0933
+    ERM: *id007
     SylMMN:
     - MEG2112
     - MEG2643
   ses-b:
     AMTone:
     - MEG2141
-    ERM:
-    - MEG1143
-    - MEG2112
-    - MEG2623
-    - MEG0641
+    ERM: *id008
     SylMMN:
     - MEG2112
     - MEG2141
@@ -754,12 +762,7 @@ sub-231:
     AMTone:
     - MEG2112
     - MEG2431
-    ERM:
-    - MEG0923
-    - MEG1042
-    - MEG1642
-    - MEG2112
-    - MEG1931
+    ERM: *id004
     SylMMN:
     - MEG2221
   ses-b:
@@ -786,11 +789,7 @@ sub-232:
     - MEG2132
     - MEG2112
     - MEG0141
-    ERM:
-    - MEG0332
-    - MEG2112
-    - MEG2532
-    - MEG1931
+    ERM: *id002
     SylMMN:
     - MEG0413
     - MEG0812
@@ -925,9 +924,7 @@ sub-307:
     AMTone:
     - MEG1113
     - MEG2112
-    ERM:
-    - MEG2112
-    - MEG2623
+    ERM: *id009
     SylMMN:
     - MEG1113
     - MEG1513
@@ -937,14 +934,7 @@ sub-308:
     - MEG1543
     - MEG2112
     - MEG2611
-    ERM:
-    - MEG2611
-    - MEG0122
-    - MEG0933
-    - MEG1213
-    - MEG2113
-    - MEG2112
-    - MEG2521
+    ERM: *id010
 sub-309:
   ses-a:
     AMTone:
@@ -953,11 +943,7 @@ sub-309:
     - MEG1413
     - MEG1823
     - MEG2112
-    ERM:
-    - MEG0432
-    - MEG0122
-    - MEG2112
-    - MEG2623
+    ERM: *id011
     SylMMN:
     - MEG0733
     - MEG1413
@@ -1022,15 +1008,7 @@ sub-311:
     - MEG2112
     - MEG2532
     - MEG0611
-    ERM:
-    - MEG0422
-    - MEG0933
-    - MEG1523
-    - MEG1542
-    - MEG2112
-    - MEG2623
-    - MEG0611
-    - MEG1931
+    ERM: *id012
     SylMMN:
     - MEG0422
     - MEG1413
@@ -1061,15 +1039,7 @@ sub-312:
     - MEG0313
     - MEG2112
     - MEG2633
-    ERM:
-    - MEG0312
-    - MEG0122
-    - MEG1723
-    - MEG2112
-    - MEG2623
-    - MEG0331
-    - MEG1041
-    - MEG2011
+    ERM: *id013
     SylMMN:
     - MEG2112
     - MEG1721
@@ -1093,15 +1063,7 @@ sub-314:
     - MEG1413
     - MEG1041
     - MEG1931
-    ERM:
-    - MEG0122
-    - MEG0533
-    - MEG1523
-    - MEG1643
-    - MEG2113
-    - MEG2112
-    - MEG2623
-    - MEG1931
+    ERM: *id014
     SylMMN:
     - MEG1332
     - MEG1333
@@ -1122,13 +1084,7 @@ sub-314:
     - MEG2632
     - MEG1043
     - MEG1931
-    ERM:
-    - MEG0122
-    - MEG1043
-    - MEG2112
-    - MEG2532
-    - MEG2623
-    - MEG2643
+    ERM: *id015
     SylMMN:
     - MEG2112
     - MEG2532
@@ -1142,11 +1098,7 @@ sub-315:
     - MEG1043
     - MEG2623
     - MEG2441
-    ERM:
-    - MEG0313
-    - MEG1722
-    - MEG2112
-    - MEG2623
+    ERM: *id016
 sub-316:
   ses-a:
     AMTone:
@@ -1183,14 +1135,7 @@ sub-317:
     - MEG2633
     - MEG2611
     - MEG0343
-    ERM:
-    - MEG0313
-    - MEG0122
-    - MEG1413
-    - MEG1823
-    - MEG1542
-    - MEG2112
-    - MEG2623
+    ERM: *id005
     SylMMN:
     - MEG1413
     - MEG2112
@@ -1239,13 +1184,7 @@ sub-319:
     - MEG2113
     - MEG2112
     - MEG2241
-    ERM:
-    - MEG0122
-    - MEG0713
-    - MEG2112
-    - MEG2623
-    - MEG2641
-    - MEG1931
+    ERM: *id001
     SylMMN:
     - MEG2113
     - MEG2112
@@ -1280,12 +1219,7 @@ sub-320:
   ses-b:
     AMTone:
     - MEG2112
-    ERM:
-    - MEG0322
-    - MEG0422
-    - MEG2112
-    - MEG2623
-    - MEG1931
+    ERM: *id017
     SylMMN:
     - MEG0322
     - MEG1731
