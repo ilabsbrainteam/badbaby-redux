@@ -684,10 +684,11 @@ for (age, title), hemi in itertools.product(zip(("2mo", "6mo"), session_titles.v
 fig.colorbar(sm, ax=axes, shrink=0.6, label=f"Endpoint - midpoint\n{stats_window} dSPM")
 fig.suptitle(f"ROI endpoint - midpoint, group mean (N={n_subj}, descriptive)")
 _save(fig, this_dir / f"fig_brain_rois_{plot_extra}_{stats_window}.png")
-cdi_path = root_dir / "metadata" / "BAD_10.27.26_shift_endvsmid.csv"
+cdi_path = root_dir / "metadata" / "BAD_WS_FinalReport_08_29_2018.xlsx"
 if cdi_path.is_file():
-    cdi = pd.read_csv(cdi_path).rename(columns={"words produced age": "age", "Unnamed: 3": "words"})
-    cdi = cdi[["subject", "age", "words"]].dropna()
+    cdi = pd.read_excel(cdi_path).rename(columns={"CDIAge": "age", "VOCAB": "words"})
+    cdi["subject"] = "sub-" + cdi["ParticipantId"].str[-3:]
+    cdi = cdi[["subject", "age", "words"]]  # age in months at the visit, words of 680
     cdi["age_c"] = (cdi["age"] - 24) / 3.0  # 3-month units, centered at 24 mo
 
     def _cdi_model(roi, predictors):
@@ -785,12 +786,13 @@ if cdi_path.is_file():
         return 680 / (1 + np.exp(-slope * (x - midpoint)))
 
     sig_names = ["sig_midpoint", "sig_slope"]
-    sig = cdi.groupby("subject")[["age", "words"]].apply(lambda d: pd.Series(curve_fit(
+    cdi_sig = cdi.groupby("subject").filter(lambda d: len(d) >= 3)  # 2 parameters
+    sig = cdi_sig.groupby("subject")[["age", "words"]].apply(lambda d: pd.Series(curve_fit(
         _logistic, d["age"], d["words"], p0=[d["age"].median(), d["age"].std(ddof=0)],
         bounds=([0, np.finfo(float).eps], [680, np.inf]), maxfev=10_000)[0], index=sig_names))
     sig["sig_rmse"] = [
         np.sqrt(np.mean((_logistic(d["age"], *sig.loc[s, sig_names]) - d["words"]) ** 2))
-        for s, d in cdi.groupby("subject")
+        for s, d in cdi_sig.groupby("subject")
     ]
     sig = sig.reset_index()  # leading columns of the shift CSV (blank without CDI scores)
     lead = ["subject"] + list(sig.columns[1:])

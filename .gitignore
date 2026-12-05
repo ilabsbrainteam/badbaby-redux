@@ -2,7 +2,7 @@
 metadata/subj-dob.csv
 metadata/daysback.yaml
 metadata/tech.csv
-metadata/BAD_*.csv
+metadata/BAD_*
 
 # custom stuff:
 bids-data/

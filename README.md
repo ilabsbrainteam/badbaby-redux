@@ -61,5 +61,5 @@ It can be invoked using standard `MNE-BIDS-Pipeline` mechanics:
 - `source_space_<...>.png`: group ROI time courses per age and condition
 - `source_space_<...>.csv`: window means per subject, session, condition, and label
 - `scatter_<...>.png`: STG vs. PMC and IFG ratio plots
-- `stats_<...>_350-500ms.txt` and `shift_<...>_350-500ms.csv`: replication of the manuscript statistics (the vocabulary models need `metadata/BAD_10.27.26_shift_endvsmid.csv`) and the per-subject developmental shift scores (with each infant's sigmoid vocabulary-curve parameters as leading columns)
+- `stats_<...>_350-500ms.txt` and `shift_<...>_350-500ms.csv`: replication of the manuscript statistics (the vocabulary models need `metadata/BAD_WS_FinalReport_08_29_2018.xlsx`) and the per-subject developmental shift scores (with each infant's sigmoid vocabulary-curve parameters as leading columns)
 - `fig_*.png`: manuscript figures (replications of the draft's model figures, ROI time courses with per-infant window means, ROIs, whole-brain endpoint minus midpoint maps, sensor-space grand averages from `gave_ses-*-ave.fif`, which are recomputed if deleted; `fig_cdi_*` also need the CDI file), each as PNG and PDF

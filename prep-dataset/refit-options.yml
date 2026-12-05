@@ -21,6 +21,8 @@ bad_126a_mmn_raw.fif:  # original flipped, and matches am now (pointed a bit up 
   refit: true
 bad_130b_mmn_raw.fif:  # original flipped and collides with helmet (thus missing source alignment in report)
   refit: true
+bad_316b_am_raw.fif:  # original HPI order wrong (coils 1 and 5 swapped vs. mmn; breaks weighted cHPI fits)
+  refit: true
 
 # None of these are big differences, but our errors are lower and the tilt is more consistent
 bad_134a_am_raw.fif:
