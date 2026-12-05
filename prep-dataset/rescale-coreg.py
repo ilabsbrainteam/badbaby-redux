@@ -111,18 +111,19 @@ for subject in subjects:
     session = subject[-1] if subject[-1] in "ab" else "c"
 
     # we need to potentially handle each task recording separately, because some subjs
-    # did some tasks on different day (thus different digitizations / different coregs)
+    # did some tasks on different day (thus different digitizations / different coregs),
+    # and 320a was re-digitized between tasks on the same day
     meas_dates = defaultdict(list)
     for task in ("am", "ids", "mmn"):
         raw_fname = this_subj_dir / f"{subject}_{task}_raw.fif"
         if raw_fname.exists():
             info = mne.io.read_info(raw_fname, verbose=False)
-            meas_date = info["meas_date"].date()
-            meas_dates[meas_date].append(task)
+            dig = np.array([d["r"] for d in info["dig"]]).tobytes()
+            meas_dates[info["meas_date"].date(), dig].append(task)
 
     # now we can properly triage which task(s) need separate coregs based on meas_date
-    for meas_date, tasks in meas_dates.items():
-        # is this a meas_date with only 1 task? If so it needs its own trans/coreg
+    for (meas_date, _), tasks in meas_dates.items():
+        # is this a meas_date/digitization with only 1 task? If so it needs its own trans/coreg
         extra_session = len(meas_dates) > 1 and len(tasks) == 1
         # get age in days at time of recording
         age = (meas_date - ages.loc[int_subj, gestational_or_birth].date()).days

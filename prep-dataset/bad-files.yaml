@@ -7,4 +7,5 @@
   # needs one anatomy per session and the analysis uses only MMN, so drop AM
   bad_209b_am_raw.fif,
   bad_301b_am_raw.fif,
+  bad_320a_am_raw.fif,  # same day, but re-digitized after MMN
 ]
